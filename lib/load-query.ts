@@ -167,17 +167,26 @@ export async function fetchCountableLoads(
  *
  * Attribution follows `resolveActiveBroker`: a load listing several reps is
  * credited to the first ACTIVE one, matching the leaderboard exactly. A
- * consequence worth knowing when reading these screens — a customer shared with
- * a departed rep shows up wholly under the active broker who inherited it.
+ * customer shared with a departed rep shows up wholly under the active broker
+ * who inherited it.
+ *
+ * An active broker's book is only those still-active credits. Opening a
+ * terminated broker's history also includes loads that still resolve to them
+ * after they were marked inactive — the ones nobody active inherited. This
+ * filter is that broker's history only. It does not remove the row from
+ * `fetchCountableLoads`, so a later load under a successor is still in the
+ * read the customer's activity is taken from.
  */
 export function loadsForBroker(
   loads: CountableLoad[],
   roster: Roster,
   broker: string
 ): CountableLoad[] {
+  const viewingInactive = roster.byName.get(broker)?.active === false;
   return loads.filter((load) => {
     const resolved = resolveActiveBroker(roster, load.salesRep);
-    return resolved.isActive && resolved.broker === broker;
+    if (resolved.broker !== broker) return false;
+    return viewingInactive || resolved.isActive;
   });
 }
 

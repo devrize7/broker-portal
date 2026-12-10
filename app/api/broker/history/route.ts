@@ -10,6 +10,7 @@ import {
 import { buildCustomerBook, DORMANT_DAYS } from "@/lib/customer-book";
 import { buildCustomerAr, isSeriouslyPastDue, type CustomerAr } from "@/lib/customer-ar";
 import { parsePreset, resolveRange, startOfWeek, todayET } from "@/lib/date-ranges";
+import { brokerEmployment } from "@/lib/inactive-brokers";
 
 export const dynamic = "force-dynamic";
 
@@ -139,6 +140,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       broker,
+      employment: brokerEmployment(roster, broker),
       range: {
         preset: range.preset,
         label: range.label,

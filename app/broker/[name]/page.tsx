@@ -19,7 +19,7 @@ import {
 import RangePicker, { toQuery, type RangeSelection } from "@/components/range-picker";
 import CustomerBookPanel, { type CustomerEntry } from "@/components/customer-book-panel";
 import { DEFAULT_PRESET } from "@/lib/date-ranges";
-import { fmtK, fmtMoney } from "@/lib/format";
+import { fmtDate, fmtK, fmtMoney } from "@/lib/format";
 
 interface WeeklyPoint {
   weekKey: string;
@@ -33,6 +33,7 @@ interface WeeklyPoint {
 
 interface BrokerHistory {
   broker: string;
+  employment?: { active: boolean; terminatedOn: string | null };
   range: { preset: string; label: string; from: string; to: string };
   periodSummary: { loads: number; revenue: number; margin: number; customersRan: number };
   customers: { active: CustomerEntry[]; dormant: CustomerEntry[]; dormantDays: number };
@@ -138,6 +139,14 @@ export default function BrokerDrilldownPage() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold text-white">{name}</h1>
+            {data?.employment && data.employment.active === false && (
+              <p className="text-amber-400/90 text-sm mt-1">
+                {data.employment.terminatedOn
+                  ? `Terminated ${fmtDate(data.employment.terminatedOn)}. `
+                  : "Inactive. "}
+                Off the leaderboard. The history below is the loads still credited to this broker.
+              </p>
+            )}
             <p className="text-slate-500 text-sm mt-0.5">
               {data ? (
                 <>

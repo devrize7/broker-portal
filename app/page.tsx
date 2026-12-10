@@ -1,6 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
-import { BarChart3, MailCheck, Map } from "lucide-react";
+import { BarChart3, MailCheck, Map, UserX } from "lucide-react";
 import { auth } from "@/auth";
 
 export default async function BrokerHome() {
@@ -46,6 +46,19 @@ export default async function BrokerHome() {
             <div className="text-center">
               <p className="text-lg font-semibold">Weekly Scorecard</p>
               <p className="text-slate-400 text-sm mt-1">Preview and control broker delivery</p>
+            </div>
+          </Link>
+        )}
+
+        {isAdmin && (
+          <Link
+            href="/inactive-brokers"
+            className="flex flex-col items-center gap-4 p-8 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/20 transition-all group"
+          >
+            <UserX className="w-10 h-10 text-slate-300 group-hover:scale-110 transition-transform" />
+            <div className="text-center">
+              <p className="text-lg font-semibold">Terminated brokers</p>
+              <p className="text-slate-400 text-sm mt-1">Inactive roster, with history still on file</p>
             </div>
           </Link>
         )}
