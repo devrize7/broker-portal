@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
 import { brokerSegmentOf } from "@/lib/broker-mapping";
+import { inactiveBrokersAccess } from "@/lib/admin-access";
 
 export const proxy = auth((req) => {
   const { pathname } = req.nextUrl;
@@ -20,6 +21,8 @@ export const proxy = auth((req) => {
     if (!req.auth) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const denied = denyInactiveBrokers(pathname, adminUser(req));
+    if (denied) return denied;
     return NextResponse.next();
   }
 
@@ -29,6 +32,9 @@ export const proxy = auth((req) => {
     signInUrl.searchParams.set("callbackUrl", req.url);
     return NextResponse.redirect(signInUrl);
   }
+
+  const denied = denyInactiveBrokers(pathname, adminUser(req));
+  if (denied) return denied;
 
   // Brokers can only access their own drill-down page
   if (pathname.startsWith("/broker/")) {
@@ -46,6 +52,22 @@ export const proxy = auth((req) => {
 
   return NextResponse.next();
 });
+
+function adminUser(req: { auth?: { user?: unknown } | null }): boolean {
+  return (req.auth?.user as { isAdmin?: boolean } | undefined)?.isAdmin === true;
+}
+
+/** Non-admins get 404 on the page and 403 on the API. Allow and every other path return null. */
+function denyInactiveBrokers(pathname: string, isAdmin: boolean): NextResponse | null {
+  const decision = inactiveBrokersAccess(pathname, isAdmin);
+  if (decision === "forbidden") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (decision === "not-found") {
+    return new NextResponse(null, { status: 404 });
+  }
+  return null;
+}
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon\\.ico).*)"],

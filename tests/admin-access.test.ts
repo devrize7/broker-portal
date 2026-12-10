@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPortalAdminEmail } from "@/lib/admin-access";
+import { inactiveBrokersAccess, isPortalAdminEmail } from "@/lib/admin-access";
 
 describe("portal admin identity boundary", () => {
   it.each([
@@ -23,5 +23,26 @@ describe("portal admin identity boundary", () => {
     "",
   ])("denies %s", (email) => {
     expect(isPortalAdminEmail(email)).toBe(false);
+  });
+});
+
+describe("terminated-broker routes", () => {
+  it("hides the page and forbids the API for a non-admin", () => {
+    expect(inactiveBrokersAccess("/inactive-brokers", false)).toBe("not-found");
+    expect(inactiveBrokersAccess("/inactive-brokers/", false)).toBe("not-found");
+    expect(inactiveBrokersAccess("/api/admin/inactive-brokers", false)).toBe("forbidden");
+    expect(inactiveBrokersAccess("/api/admin/inactive-brokers/", false)).toBe("forbidden");
+  });
+
+  it("allows an admin through both", () => {
+    expect(inactiveBrokersAccess("/inactive-brokers", true)).toBe("allow");
+    expect(inactiveBrokersAccess("/api/admin/inactive-brokers", true)).toBe("allow");
+  });
+
+  it("leaves every other route alone", () => {
+    expect(inactiveBrokersAccess("/leaderboard", false)).toBeNull();
+    expect(inactiveBrokersAccess("/api/leaderboard", false)).toBeNull();
+    expect(inactiveBrokersAccess("/api/admin/broker-scorecard", false)).toBeNull();
+    expect(inactiveBrokersAccess("/house-accounts", false)).toBeNull();
   });
 });

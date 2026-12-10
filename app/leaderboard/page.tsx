@@ -353,6 +353,14 @@ export default function LeaderboardPage() {
                 House accounts
               </Link>
             )}
+            {isAdmin && (
+              <Link
+                href="/inactive-brokers"
+                className="text-sm px-3 py-2 rounded-lg border border-white/10 text-slate-400 hover:text-white hover:border-white/20 transition-colors whitespace-nowrap"
+              >
+                Terminated brokers
+              </Link>
+            )}
             <button
               onClick={() => signOut({ callbackUrl: "/login" })}
               className="text-xs text-slate-400 hover:text-white transition-colors"
