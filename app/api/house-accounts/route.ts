@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/route-auth";
 import { getRoster } from "@/lib/roster";
-import { fetchCountableLoads, houseAccountLoads } from "@/lib/load-query";
+import { fetchCountableLoads, houseAccountLoads, type CountableLoad } from "@/lib/load-query";
 import { buildCustomerBook, DORMANT_DAYS } from "@/lib/customer-book";
 import { parsePreset, resolveRange, todayET } from "@/lib/date-ranges";
 import { resolveActiveBroker } from "@/lib/broker-mapping";
@@ -37,16 +37,18 @@ export async function GET(req: NextRequest) {
     const [roster, allLoads] = await Promise.all([getRoster(), fetchCountableLoads()]);
     const loads = houseAccountLoads(allLoads, roster);
 
+    // House accounts are the offboarding review: loads no active rep owns.
+    // That slice is how a customer GETS on this page, and it is the wrong set
+    // for "when did we last haul them" — the next load is usually booked under
+    // whoever took the account. Activity comes from every countable load.
     const book = buildCustomerBook(
-      loads.map((l) => ({
-        customer: l.customer,
-        pickupDate: l.pickupYmd,
-        revenue: l.revenue,
-        carrierCost: l.carrierCost,
-        lumperRevenue: l.lumperRevenue,
-        lumperCost: l.lumperCost,
-      })),
-      { today, rangeFrom: range.from, rangeToExclusive: range.toExclusive }
+      loads.map(toBookRow),
+      {
+        today,
+        rangeFrom: range.from,
+        rangeToExclusive: range.toExclusive,
+        activityRows: allLoads.map(toBookRow),
+      }
     );
 
     // Last rep TAI stamped on each customer's most recent load — the "who had
@@ -83,4 +85,15 @@ export async function GET(req: NextRequest) {
     console.error("House accounts error:", err);
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
+}
+
+function toBookRow(l: CountableLoad) {
+  return {
+    customer: l.customer,
+    pickupDate: l.pickupYmd,
+    revenue: l.revenue,
+    carrierCost: l.carrierCost,
+    lumperRevenue: l.lumperRevenue,
+    lumperCost: l.lumperCost,
+  };
 }

@@ -15,6 +15,15 @@
  * conversation. A prospect list would need a CRM link that doesn't exist; do not
  * let a future caller quietly reinterpret `dormant` as "the whole book".
  *
+ * "Currently running" is the CUSTOMER's activity at Oath, not one rep's slice.
+ * After a broker is offboarded, later loads are booked under whoever took the
+ * account (or under nobody). Measuring the gap on only the departed rep's rows
+ * freezes the last-load date on the offboarding day and, a few months later,
+ * reads as "nothing in 6 months" for a customer that never stopped shipping.
+ * Callers that have the rest of the book pass it as `activityRows`. Dollars
+ * stay on the slice they passed in `rows` — activity and money are different
+ * questions, and another rep's margin does not belong on this one.
+ *
  * ── Why status is independent of the selected date range ────────────────────
  * Active/dormant describes the RELATIONSHIP and is always measured against
  * today (a fixed DORMANT_DAYS lookback). The caller's date range only controls
@@ -53,7 +62,12 @@ export interface BookStats {
 export interface CustomerBookEntry {
   customer: string;
   status: "active" | "dormant";
-  /** Most recent pickup date across the customer's whole history with this broker. */
+  /**
+   * Most recent pickup for this customer across every rep. When the caller
+   * passes `activityRows`, that set wins over the slice — a load booked after
+   * the original broker left still counts. Without it, the slice is the whole
+   * history (the unit tests, and any caller that already passed every load).
+   */
   lastLoadDate: string;
   /**
    * Days since that load. Clamped at 0 — countable loads with future pickup
@@ -100,12 +114,38 @@ function accumulate(into: BookStats, row: BookLoadRow): void {
 }
 
 /**
+ * Latest pickup per customer, ignoring who the load was credited to.
+ *
+ * The key is the trimmed name, the same key `buildCustomerBook` groups on, so
+ * a later load under a different rep, a blank rep, or a departed rep lands on
+ * the same customer. This is recomputed from whatever rows the caller has —
+ * nothing is cached — so a load that arrives on the next read moves the date.
+ */
+export function latestPickupByCustomer(
+  rows: { customer: string; pickupDate: string }[]
+): Map<string, string> {
+  const latest = new Map<string, string>();
+  for (const row of rows) {
+    const name = row.customer?.trim();
+    if (!name || !row.pickupDate) continue;
+    const prev = latest.get(name);
+    if (!prev || row.pickupDate > prev) latest.set(name, row.pickupDate);
+  }
+  return latest;
+}
+
+/**
  * Build the split book.
  *
  * `rows` must be the broker's ENTIRE countable history (not just the selected
  * range) — dormancy and lifetime totals are meaningless on a windowed set, and
  * a customer with no loads in the range would vanish from the book entirely,
  * which is exactly the customer the meeting is about.
+ *
+ * Pass `activityRows` (every countable load, any rep) whenever `rows` is only
+ * one broker's slice or the house-account slice. Last-load and active/dormant
+ * come from that set. Leave it unset only when `rows` is already the whole
+ * history.
  */
 export function buildCustomerBook(
   rows: BookLoadRow[],
@@ -115,9 +155,19 @@ export function buildCustomerBook(
     /** EXCLUSIVE upper bound. */
     rangeToExclusive: string;
     dormantDays?: number;
+    /**
+     * Every countable load for these customers, any rep. Last-load date and
+     * active/dormant are taken from here. Omit only when `rows` is already
+     * the customer's whole history.
+     */
+    activityRows?: { customer: string; pickupDate: string }[];
   }
 ): CustomerBook {
   const dormantDays = opts.dormantDays ?? DORMANT_DAYS;
+  // Built even when empty so a caller who passed [] (no other loads) and a
+  // caller who omitted the set stay distinguishable: omitted means "the slice
+  // is the whole history"; passed means "trust this, including a later date".
+  const companyLastLoad = opts.activityRows ? latestPickupByCustomer(opts.activityRows) : null;
 
   const byCustomer = new Map<
     string,
@@ -146,12 +196,15 @@ export function buildCustomerBook(
   const periodTotals = emptyStats();
 
   for (const [customer, entry] of byCustomer) {
-    const rawDays = daysSince(entry.lastLoadDate, opts.today);
+    const companyDate = companyLastLoad?.get(customer);
+    const lastLoadDate =
+      companyDate && companyDate > entry.lastLoadDate ? companyDate : entry.lastLoadDate;
+    const rawDays = daysSince(lastLoadDate, opts.today);
     const daysSinceLastLoad = Math.max(0, rawDays);
     const built: CustomerBookEntry = {
       customer,
       status: daysSinceLastLoad <= dormantDays ? "active" : "dormant",
-      lastLoadDate: entry.lastLoadDate,
+      lastLoadDate,
       daysSinceLastLoad,
       lifetime: entry.lifetime,
       period: entry.period,

@@ -55,6 +55,24 @@ describe("fetchCountableLoads countability", () => {
     expect(await fetchCountableLoads()).toHaveLength(0);
   });
 
+  it("keeps a load whose rep is missing, blank, or a departed broker", async () => {
+    // The customer's last activity is computed from this read. Filtering on
+    // salesRep — inactive, deleted, or unassigned — would freeze them on the
+    // day that rep left, and the next sync could not repair it.
+    executeMock.mockResolvedValue({
+      rows: [
+        row({ loadNumber: "1", salesRep: null }),
+        row({ loadNumber: "2", salesRep: "" }),
+        row({ loadNumber: "3", salesRep: "Chase Long" }),
+      ],
+    });
+    const loads = await fetchCountableLoads();
+    expect(loads.map((l) => l.loadNumber).sort()).toEqual(["1", "2", "3"]);
+    const sql = String((executeMock.mock.calls[0][0] as { sql: string }).sql);
+    const where = sql.slice(sql.toLowerCase().indexOf("where"));
+    expect(where.toLowerCase()).not.toContain("salesrep");
+  });
+
   it("re-admits a load the moment the missing side is keyed in, with no backfill", async () => {
     executeMock.mockResolvedValue({ rows: [row({ carrierCost: 0, carrier: null })] });
     expect(await fetchCountableLoads()).toHaveLength(0);

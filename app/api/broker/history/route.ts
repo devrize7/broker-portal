@@ -47,6 +47,10 @@ export async function GET(req: NextRequest) {
       fetchOpenArRows(),
     ]);
     const loads = loadsForBroker(allLoads, roster, broker);
+    // Activity is the customer's whole book, not this broker's slice. A load
+    // booked after this rep was offboarded — under a successor, or under
+    // nobody — still moves the last-load date. Recomputed from `allLoads` on
+    // every request; there is no snapshot to go stale.
     const arByCustomer = buildCustomerAr(arRows, Date.now());
 
     /**
@@ -122,15 +126,13 @@ export async function GET(req: NextRequest) {
 
     // ── Book of business + period stats ───────────────────────────────────────
     const book = buildCustomerBook(
-      loads.map((l) => ({
-        customer: l.customer,
-        pickupDate: l.pickupYmd,
-        revenue: l.revenue,
-        carrierCost: l.carrierCost,
-        lumperRevenue: l.lumperRevenue,
-        lumperCost: l.lumperCost,
-      })),
-      { today, rangeFrom: range.from, rangeToExclusive: range.toExclusive }
+      loads.map(toBookRow),
+      {
+        today,
+        rangeFrom: range.from,
+        rangeToExclusive: range.toExclusive,
+        activityRows: allLoads.map(toBookRow),
+      }
     );
 
     const inRange = loads.filter(
@@ -165,6 +167,17 @@ export async function GET(req: NextRequest) {
     console.error("Broker history error:", err);
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
+}
+
+function toBookRow(l: CountableLoad) {
+  return {
+    customer: l.customer,
+    pickupDate: l.pickupYmd,
+    revenue: l.revenue,
+    carrierCost: l.carrierCost,
+    lumperRevenue: l.lumperRevenue,
+    lumperCost: l.lumperCost,
+  };
 }
 
 function trueMargin(l: CountableLoad): number {
