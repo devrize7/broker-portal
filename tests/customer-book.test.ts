@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DORMANT_DAYS, buildCustomerBook, type BookLoadRow } from "@/lib/customer-book";
+import {
+  DORMANT_DAYS,
+  buildCustomerBook,
+  latestPickupByCustomer,
+  type BookLoadRow,
+} from "@/lib/customer-book";
 import { brokerSegmentOf } from "@/lib/broker-mapping";
 
 const TODAY = "2026-07-29";
@@ -133,6 +138,74 @@ describe("ordering", () => {
     ]);
     // The winnable one leads, even though LongGone earned far more.
     expect(book.dormant.map((c) => c.customer)).toEqual(["JustLapsed", "Middle", "LongGone"]);
+  });
+});
+
+describe("activity after a rep is offboarded", () => {
+  const today = "2026-12-10";
+  // Chase's last Advanced Commodities load. ~192 days before `today`, which
+  // the screen renders as "6 months ago" and files under Not running.
+  const departedRepLoad = row({
+    customer: "Advanced Commodities",
+    pickupDate: "2026-06-01",
+    revenue: 4000,
+    carrierCost: 3000,
+  });
+  // Hauled after that rep left, under whoever took the account.
+  const reassigned = row({
+    customer: "Advanced Commodities",
+    pickupDate: "2026-11-20",
+    revenue: 5000,
+    carrierCost: 4200,
+  });
+  // And one more with the rep cleared entirely.
+  const unassigned = row({
+    customer: " Advanced Commodities ",
+    pickupDate: "2026-12-01",
+    revenue: 1200,
+    carrierCost: 900,
+  });
+
+  it("freezes the customer on the offboarding day when only that rep's loads are visible", () => {
+    const book = build([departedRepLoad], { today });
+    expect(book.dormant).toHaveLength(1);
+    expect(book.dormant[0].lastLoadDate).toBe("2026-06-01");
+    expect(book.dormant[0].daysSinceLastLoad).toBe(192);
+    expect(book.active).toHaveLength(0);
+  });
+
+  it("keeps Advanced Commodities current from later loads under any other rep", () => {
+    const book = build([departedRepLoad], {
+      today,
+      activityRows: [departedRepLoad, reassigned, unassigned],
+    });
+
+    expect(book.active.map((c) => c.customer)).toEqual(["Advanced Commodities"]);
+    expect(book.dormant).toHaveLength(0);
+    expect(book.active[0].lastLoadDate).toBe("2026-12-01");
+    expect(book.active[0].status).toBe("active");
+    expect(book.active[0].daysSinceLastLoad).toBe(9);
+    // The other reps' loads are activity, not this slice's margin.
+    expect(book.active[0].lifetime.loads).toBe(1);
+    expect(book.active[0].lifetime.margin).toBe(1000);
+  });
+
+  it("still flags a customer whose whole history actually stopped", () => {
+    const quiet = row({ customer: "Quiet Shipper", pickupDate: "2026-01-15" });
+    const book = build([quiet], { today, activityRows: [quiet] });
+    expect(book.dormant.map((c) => c.customer)).toEqual(["Quiet Shipper"]);
+    expect(book.dormant[0].lastLoadDate).toBe("2026-01-15");
+  });
+
+  it("picks the latest pickup with no notion of which broker owns the load", () => {
+    const latest = latestPickupByCustomer([
+      { customer: "Advanced Commodities", pickupDate: "2026-06-01" },
+      { customer: "Advanced Commodities", pickupDate: "2026-11-20" },
+      { customer: " Advanced Commodities ", pickupDate: "2026-12-01" },
+      { customer: "  ", pickupDate: "2026-12-09" },
+    ]);
+    expect(latest.get("Advanced Commodities")).toBe("2026-12-01");
+    expect(latest.has("")).toBe(false);
   });
 });
 

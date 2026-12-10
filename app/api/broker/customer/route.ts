@@ -7,7 +7,7 @@ import {
   loadsForBroker,
   type CountableLoad,
 } from "@/lib/load-query";
-import { DORMANT_DAYS } from "@/lib/customer-book";
+import { DORMANT_DAYS, latestPickupByCustomer } from "@/lib/customer-book";
 import { buildCustomerAr, isSeriouslyPastDue } from "@/lib/customer-ar";
 import { addMonths, daysBetween, parsePreset, resolveRange, startOfMonth, todayET } from "@/lib/date-ranges";
 
@@ -20,10 +20,14 @@ const TREND_MONTHS = 13;
  * One customer, through one broker's eyes: the loads they've run in the selected
  * period plus the shape of the relationship over time.
  *
- * Scoped to the broker's OWN loads with that customer, not the customer's whole
- * activity at Oath. A broker seeing another broker's numbers for a shared
- * account would leak exactly what the portal promises it won't — and 22 of 102
+ * Dollars, lanes, and the monthly trend stay on the broker's OWN loads with
+ * that customer. A broker seeing another broker's numbers for a shared account
+ * would leak exactly what the portal promises it won't — and 22 of 102
  * customers do have loads under more than one rep.
+ *
+ * Last-load date and running/not-running do NOT stay on that slice. Those
+ * answer "has Oath hauled this customer lately", which keeps being true after
+ * the original rep is offboarded and the loads move to someone else.
  */
 export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
@@ -63,8 +67,14 @@ export async function GET(req: NextRequest) {
       .filter((l) => l.pickupYmd >= range.from && l.pickupYmd < range.toExclusive)
       .sort((a, b) => b.pickupYmd.localeCompare(a.pickupYmd));
 
-    let lastLoadDate = loads[0].pickupYmd;
-    for (const l of loads) if (l.pickupYmd > lastLoadDate) lastLoadDate = l.pickupYmd;
+    let ownLast = loads[0].pickupYmd;
+    for (const l of loads) if (l.pickupYmd > ownLast) ownLast = l.pickupYmd;
+    // Company-wide, recomputed from this request's full read. A later load
+    // under any rep — including a blank or departed one — wins.
+    const companyLast = latestPickupByCustomer(
+      allLoads.map((l) => ({ customer: l.customer, pickupDate: l.pickupYmd }))
+    ).get(loads[0].customer.trim());
+    const lastLoadDate = companyLast && companyLast > ownLast ? companyLast : ownLast;
     // Clamped: future-dated pickups exist and a negative gap reads as nonsense.
     const daysSinceLastLoad = Math.max(0, daysBetween(lastLoadDate, today));
 

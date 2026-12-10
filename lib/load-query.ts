@@ -79,6 +79,12 @@ export function etYmd(iso: string): string {
  * happens in memory. That keeps the week rule below honest: it needs to see
  * which weeks the profitability CSV covered ACROSS the whole company, not just
  * within one broker's or one date range's slice.
+ *
+ * Sales rep is NOT a filter, and must not become one. A load whose broker was
+ * offboarded, deleted, or never assigned is still that customer's activity.
+ * Last-load dates are derived from this read (lib/customer-book.ts). Skipping
+ * those rows here would freeze the customer on the day their rep left, and no
+ * later request could correct it — this module does not keep a snapshot.
  */
 export interface FetchLoadsOptions {
   /**
